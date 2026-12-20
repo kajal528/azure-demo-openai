@@ -1,107 +1,157 @@
-import { useState } from "react";
-import api from "../services/api";
+import { useRef, useState } from "react";
+import {
+  CheckCircle2,
+  CloudUpload,
+  Loader2,
+  XCircle,
+} from "lucide-react";
+import { documentsApi, errorMessage } from "../services/api";
+import type { DocumentItem } from "../types/Document";
 
 interface Props {
-  onUploadSuccess: () => void;
+  // Called after each file is uploaded
+  onUploaded: (doc: DocumentItem) => void;
+  // True when the document limit is reached
+  disabled: boolean;
 }
 
-const UploadDocument = ({
-  onUploadSuccess,
-}: Props) => {
+interface UploadState {
+  name: string;
+  state: "uploading" | "done" | "error";
+  message?: string;
+}
 
-  const [file, setFile] =
-    useState<File | null>(null);
+const UploadDocument = ({ onUploaded, disabled }: Props) => {
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [results, setResults] = useState<UploadState[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [dragging, setDragging] = useState(false);
 
-  const [summary, setSummary] =
-    useState<string>("");
+  const locked = busy || disabled;
 
-  const [loading, setLoading] =
-    useState<boolean>(false);
+  // Upload files one after another so each gets its own result
+  const upload = async (files: File[]) => {
+    if (files.length === 0 || locked) return;
 
-  const upload = async () => {
+    setBusy(true);
+    setResults(files.map((f) => ({ name: f.name, state: "uploading" })));
 
-    if (!file) return;
+    for (let i = 0; i < files.length; i++) {
+      const update = (next: UploadState) =>
+        setResults((prev) => prev.map((r, idx) => (idx === i ? next : r)));
 
-    setLoading(true);
-
-    try {
-
-      const formData = new FormData();
-
-      formData.append("file", file);
-
-      const response =
-        await api.post(
-          "/api/documents/upload",
-          formData
-        );
-
-      setSummary(response.data.summary);
-
-      onUploadSuccess();
-
-    } catch (error) {
-
-      console.error(error);
-
-    } finally {
-
-      setLoading(false);
+      try {
+        const doc = await documentsApi.upload(files[i]);
+        if (doc.status === "FAILED") {
+          update({
+            name: files[i].name,
+            state: "error",
+            message: "Could not read this PDF (is it a scanned image?)",
+          });
+        } else {
+          update({ name: files[i].name, state: "done" });
+        }
+        onUploaded(doc);
+      } catch (error) {
+        update({
+          name: files[i].name,
+          state: "error",
+          message: errorMessage(error),
+        });
+      }
     }
+
+    if (inputRef.current) inputRef.current.value = "";
+    setBusy(false);
   };
 
   return (
+    <section className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-4 shadow-sm">
+      <div
+        onDragOver={(e) => {
+          e.preventDefault();
+          if (!locked) setDragging(true);
+        }}
+        onDragLeave={() => setDragging(false)}
+        onDrop={(e) => {
+          e.preventDefault();
+          setDragging(false);
+          upload(
+            Array.from(e.dataTransfer.files).filter(
+              (f) => f.type === "application/pdf" || f.name.endsWith(".pdf"),
+            ),
+          );
+        }}
+        onClick={() => !locked && inputRef.current?.click()}
+        className={`flex cursor-pointer flex-col items-center rounded-xl border-2 border-dashed px-4 py-7 text-center transition ${
+          locked
+            ? "cursor-not-allowed border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 opacity-70"
+            : dragging
+              ? "border-indigo-500 bg-indigo-50 dark:bg-indigo-950"
+              : "border-slate-300 dark:border-slate-600 hover:border-indigo-400 hover:bg-indigo-50/50 dark:hover:bg-indigo-950/40"
+        }`}
+      >
+        {busy ? (
+          <Loader2 size={30} className="animate-spin text-indigo-500" />
+        ) : (
+          <CloudUpload size={30} className="text-indigo-500" />
+        )}
+        <p className="mt-2 text-sm font-semibold text-slate-800 dark:text-slate-100">
+          {busy
+            ? "Uploading and analysing…"
+            : disabled
+              ? "Document limit reached"
+              : "Drop PDFs here or click to browse"}
+        </p>
+        <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+          {disabled
+            ? "Delete a document to upload another"
+            : "PDF files only"}
+        </p>
 
-    <div className="mb-8 rounded-xl border border-gray-200 bg-white p-6 shadow-sm">
-
-      <h2 className="mb-4 text-2xl font-bold text-gray-900">
-        Upload Document
-      </h2>
-
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
         <input
+          ref={inputRef}
           type="file"
-          onChange={(e) => {
-            if (e.target.files?.[0]) {
-              setFile(e.target.files[0]);
-            }
-          }}
-          className="block w-full text-sm text-gray-600 file:mr-4 file:rounded-md file:border-0 file:bg-blue-50 file:px-4 file:py-2 file:text-sm file:font-semibold file:text-blue-700 hover:file:bg-blue-100"
+          accept="application/pdf,.pdf"
+          multiple
+          disabled={locked}
+          onChange={(e) => upload(Array.from(e.target.files ?? []))}
+          className="hidden"
         />
-
-        <button
-          type="button"
-          onClick={upload}
-          disabled={!file || loading}
-          className="shrink-0 rounded-md bg-blue-600 px-4 py-2 text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
-        >
-
-        {loading
-          ? "Uploading..."
-          : "Upload"}
-
-        </button>
       </div>
 
-      {summary && (
-
-        <div className="mt-6">
-
-          <h3 className="
-            text-xl
-            font-semibold
-          ">
-            AI Summary
-          </h3>
-
-          <p className="mt-2">
-            {summary}
-          </p>
-
-        </div>
+      {results.length > 0 && (
+        <ul className="mt-3 space-y-1.5 text-sm">
+          {results.map((r, i) => (
+            <li key={i} className="flex items-start gap-2 animate-fade-in">
+              {r.state === "uploading" && (
+                <Loader2
+                  size={16}
+                  className="mt-0.5 shrink-0 animate-spin text-indigo-500"
+                />
+              )}
+              {r.state === "done" && (
+                <CheckCircle2
+                  size={16}
+                  className="mt-0.5 shrink-0 text-emerald-500"
+                />
+              )}
+              {r.state === "error" && (
+                <XCircle size={16} className="mt-0.5 shrink-0 text-red-500" />
+              )}
+              <span className="min-w-0 break-words text-slate-700 dark:text-slate-200">
+                {r.name}
+                {r.message && (
+                  <span className="block text-xs text-red-600 dark:text-red-400">
+                    {r.message}
+                  </span>
+                )}
+              </span>
+            </li>
+          ))}
+        </ul>
       )}
-
-    </div>
+    </section>
   );
 };
 

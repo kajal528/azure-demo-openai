@@ -1,77 +1,109 @@
-import { useEffect, useState }
-from "react";
+import { useCallback, useEffect, useState } from "react";
+import { documentsApi, errorMessage } from "./services/api";
+import UploadDocument from "./components/UploadDocument";
+import DocumentList from "./components/DocumentList";
+import ChatPanel from "./components/ChatPanel";
+import Header from "./components/Header";
+import Toast from "./components/Toast";
+import type { DocumentItem } from "./types/Document";
+import { useTheme } from "./hooks/useTheme";
 
-import api from "./services/api";
-
-import UploadDocument
-from "./components/UploadDocument";
-
-import DocumentList
-from "./components/DocumentList";
-
-import AskAI
-from "./components/AskAI";
-
-import type { DocumentFile } from "./types/Document";
+// Only used for the counter and to disable upload. The backend enforces it.
+const MAX_DOCUMENTS = Number(import.meta.env.VITE_MAX_DOCUMENTS ?? 5);
 
 function App() {
+  const [docs, setDocs] = useState<DocumentItem[]>([]);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [error, setError] = useState("");
+  const { theme, toggle: toggleTheme } = useTheme();
 
-  const [docs, setDocs] =
-    useState<DocumentFile[]>([]);
+  // Store a fresh list from the server
+  const applyList = useCallback((list: DocumentItem[]) => {
+    setDocs(list);
+    // Forget selections for documents that no longer exist
+    setSelectedIds((prev) => prev.filter((id) => list.some((d) => d.id === id)));
+    setError("");
+  }, []);
 
-  const [selectedFile, setSelectedFile] =
-    useState<string>("");
+  const refresh = useCallback(async () => {
+    try {
+      applyList(await documentsApi.list());
+    } catch (e) {
+      setError(errorMessage(e));
+    }
+  }, [applyList]);
 
-  const fetchDocuments = async () => {
+  // Load the documents once when the page opens
+  useEffect(() => {
+    let cancelled = false;
+
+    documentsApi
+      .list()
+      .then((list) => {
+        if (!cancelled) applyList(list);
+      })
+      .catch((e) => {
+        if (!cancelled) setError(errorMessage(e));
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [applyList]);
+
+  const toggle = (id: string) =>
+    setSelectedIds((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id],
+    );
+
+  const handleUploaded = async (doc: DocumentItem) => {
+    // Newly uploaded, readable documents are selected automatically
+    if (doc.status === "READY") {
+      setSelectedIds((prev) => [...prev, doc.id]);
+    }
+    await refresh();
+  };
+
+  const handleDelete = async (doc: DocumentItem) => {
+    if (!window.confirm(`Delete "${doc.name}"? This cannot be undone.`)) return;
 
     try {
-
-      const response =
-        await api.get("/api/documents");
-
-      setDocs(response.data);
-
-    } catch (error) {
-
-      console.error(error);
+      await documentsApi.remove(doc.id);
+      await refresh();
+    } catch (e) {
+      setError(errorMessage(e));
     }
   };
 
-
-  useEffect(() => {
-    fetchDocuments();
-  }, []);
-
   return (
+    <div className="flex min-h-screen flex-col bg-gradient-to-br from-indigo-50 via-white to-fuchsia-50 lg:h-screen dark:from-slate-950 dark:via-slate-900 dark:to-indigo-950">
+      <Header
+        count={docs.length}
+        max={MAX_DOCUMENTS}
+        theme={theme}
+        onToggleTheme={toggleTheme}
+      />
 
-    <div className="min-h-screen bg-gray-100 p-6 sm:p-10">
+      {error && <Toast message={error} onClose={() => setError("")} />}
 
-      <div className="mx-auto w-full max-w-6xl">
-
-        <h1 className="mb-10 text-center text-4xl font-bold text-gray-900">
-          AI Knowledge Assistant
-        </h1>
-
-        <UploadDocument
-          onUploadSuccess={
-            fetchDocuments
-          }
-        />
-
-        <DocumentList
-          docs={docs}
-          onSelect={setSelectedFile}
-        />
-
-        {selectedFile && (
-
-          <AskAI
-            selectedFile={selectedFile}
+      <main className="mx-auto grid w-full max-w-7xl flex-1 gap-5 p-4 sm:p-6 lg:min-h-0 lg:grid-cols-[380px_1fr]">
+        <aside className="space-y-5 lg:min-h-0 lg:overflow-y-auto lg:pr-1">
+          <UploadDocument
+            onUploaded={handleUploaded}
+            disabled={docs.length >= MAX_DOCUMENTS}
           />
-        )}
+          <DocumentList
+            docs={docs}
+            selectedIds={selectedIds}
+            onToggle={toggle}
+            onDelete={handleDelete}
+          />
+        </aside>
 
-      </div>
-
+        <div className="h-[75vh] lg:h-auto lg:min-h-0">
+          <ChatPanel docs={docs} selectedIds={selectedIds} />
+        </div>
+      </main>
     </div>
   );
 }
