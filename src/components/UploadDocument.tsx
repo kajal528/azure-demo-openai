@@ -4,6 +4,7 @@ import {
   CloudUpload,
   Loader2,
   XCircle,
+  Lock
 } from "lucide-react";
 import { documentsApi, errorMessage } from "../services/api";
 import type { DocumentItem } from "../types/Document";
@@ -20,6 +21,7 @@ interface UploadState {
   state: "uploading" | "done" | "error";
   message?: string;
 }
+const SESSION_MINUTES = Number(import.meta.env.VITE_SESSION_TTL_MINUTES ?? 30);
 
 const UploadDocument = ({ onUploaded, disabled }: Props) => {
   const inputRef = useRef<HTMLInputElement>(null);
@@ -119,6 +121,11 @@ const UploadDocument = ({ onUploaded, disabled }: Props) => {
           className="hidden"
         />
       </div>
+      <p className="mt-3 flex items-start gap-1.5 text-xs text-slate-500 dark:text-slate-400">
+        <Lock size={12} className="mt-0.5 shrink-0" />
+        Private to this browser tab. Documents are deleted after{" "}
+        {SESSION_MINUTES} minutes of inactivity.
+      </p>
 
       {results.length > 0 && (
         <ul className="mt-3 space-y-1.5 text-sm">

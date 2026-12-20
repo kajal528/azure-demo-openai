@@ -1,8 +1,15 @@
 import axios from "axios";
 import type { ChatResponse, DocumentItem } from "../types/Document";
+import { getSessionId } from "./session";
 
 const api = axios.create({
   baseURL: import.meta.env.VITE_API_BASE_URL ?? "http://localhost:8081",
+});
+// Send the session id with every request so the server knows whose
+// documents to show.
+api.interceptors.request.use((config) => {
+  config.headers.set("X-Session-Id", getSessionId());
+  return config;
 });
 
 // Turns any error into a short message that is safe to show to the user.

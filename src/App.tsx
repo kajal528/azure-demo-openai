@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { documentsApi, errorMessage } from "./services/api";
 import UploadDocument from "./components/UploadDocument";
 import DocumentList from "./components/DocumentList";
@@ -10,6 +10,9 @@ import { useTheme } from "./hooks/useTheme";
 
 // Only used for the counter and to disable upload. The backend enforces it.
 const MAX_DOCUMENTS = Number(import.meta.env.VITE_MAX_DOCUMENTS ?? 5);
+// While the tab is open we ask the server for the list this often. It counts as
+// activity, so documents of an open tab are never deleted for inactivity.
+const HEARTBEAT_MS = 2 * 60 * 1000;
 
 function App() {
   const [docs, setDocs] = useState<DocumentItem[]>([]);
@@ -32,6 +35,41 @@ function App() {
       setError(errorMessage(e));
     }
   }, [applyList]);
+
+    // Always holds the latest list (used by the heartbeat below)
+    const docsRef = useRef<DocumentItem[]>([]);
+    useEffect(() => {
+      docsRef.current = docs;
+    }, [docs]);
+  
+    // Keeps the session alive and notices when the server removed our documents
+    const checkSession = useCallback(async () => {
+      try {
+        const list = await documentsApi.list();
+        const hadDocs = docsRef.current.length > 0;
+        applyList(list);
+        if (hadDocs && list.length === 0) {
+          setError("Your documents were removed after a period of inactivity.");
+        }
+      } catch {
+        // Ignore short network problems; the next check will try again
+      }
+    }, [applyList]);
+  
+    useEffect(() => {
+      const timer = setInterval(checkSession, HEARTBEAT_MS);
+  
+      // Coming back to the tab (e.g. after the laptop slept): check right away
+      const onVisible = () => {
+        if (document.visibilityState === "visible") checkSession();
+      };
+      document.addEventListener("visibilitychange", onVisible);
+  
+      return () => {
+        clearInterval(timer);
+        document.removeEventListener("visibilitychange", onVisible);
+      };
+    }, [checkSession]);
 
   // Load the documents once when the page opens
   useEffect(() => {
