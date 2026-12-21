@@ -20,7 +20,7 @@ const Header = ({ count, max, theme, onToggleTheme }: Props) => {
           </div>
           <div>
             <h1 className="text-lg font-bold leading-tight text-slate-900 dark:text-slate-100">
-              Knowledge Assistant
+            AI Knowledge Assistant
             </h1>
             <p className="hidden text-xs text-slate-500 dark:text-slate-400 sm:block">
               Ask questions across your PDFs
